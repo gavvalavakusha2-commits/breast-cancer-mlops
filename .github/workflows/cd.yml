@@ -1,0 +1,58 @@
+name: MLOps CD Pipeline
+
+on:
+  workflow_run:
+    workflows: ["MLOps CI Pipeline"]
+    types:
+      - completed
+
+jobs:
+  cd-pipeline:
+    runs-on: ubuntu-latest
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    
+    steps:
+    - name: Checkout Code Repository
+      uses: actions/checkout@v3
+
+    - name: Set up kubectl
+      uses: azure/setup-kubectl@v3
+      with:
+        version: 'latest'
+
+    # Note: In a real-world enterprise self-hosted runner, this step connects to a Minikube cluster
+    # or cloud K8s cluster. For demonstration, we setup minikube locally inside the runner.
+    - name: Start Minikube Cluster
+      uses: medyagh/setup-minikube@master
+
+    - name: Build Docker Image in Minikube Context
+      run: |
+        # Point shell to use minikube internal docker registry
+        eval $(minikube -p minikube docker-env)
+        
+        # Build image inside minikube
+        docker build -t breast-cancer-predictor:latest .
+        
+        echo "Docker image built and loaded inside Minikube successfully."
+
+    - name: Apply Kubernetes Deployment and Service
+      run: |
+        kubectl apply -f k8s/deployment.yaml
+        kubectl apply -f k8s/service.yaml
+
+    - name: Verify Kubernetes Rollout Status
+      run: |
+        kubectl rollout status deployment/breast-cancer-predictor-deployment --timeout=120s
+
+    - name: Display Kubernetes Service Information
+      run: |
+        kubectl get services
+        kubectl get pods
+        
+        # Explain how to access Streamlit app externally
+        echo "=========================================================="
+        echo "CD Pipeline Successfully Deployed to Kubernetes (Minikube)"
+        echo "=========================================================="
+        echo "Run the following command locally to access the app:"
+        echo "  minikube service breast-cancer-predictor-service"
+        echo "=========================================================="
